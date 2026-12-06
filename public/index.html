@@ -301,6 +301,11 @@
     <input type="checkbox" id="optEco">
     <span class="switch-txt"><b>Économie de batterie</b><span>Carte mise à jour toutes les 20 s au lieu de 5, GPS moins précis, boussole coupée. Pour tenir une longue manif.</span></span>
   </label>
+  <div id="relaisBox" hidden>
+    <button class="tile wide" id="btnRelais"><span class="ico" aria-hidden="true">📡</span><span><b>Relais Bluetooth</b><small>Échanger les signalements avec les téléphones autour, sans réseau</small></span></button>
+    <p class="fine">Pendant le relais, ton téléphone est détectable en Bluetooth à quelques dizaines de mètres. Rien de ce qui circule ne dit qui tu es. Ça ne marche que pendant la veille, et ça se coupe d'un geste depuis la notification.</p>
+    <button class="ghost" id="btnRelaisOff">Couper le relais</button>
+  </div>
   <button class="secondary" id="btnNotifInfo" hidden>🔔 Alertes et notifications</button>
   </div>
 

@@ -13,6 +13,7 @@ const { ordersLive } = require('../orders');
 const { refugesLive } = require('../refuges');
 const { pausedUntil, cfgHash } = require('../settings');
 const { publicView } = require('../reports/model');
+const { canon } = require('../sign');
 const { q, getMeta, setMeta, isBusy } = require('../db');
 const { streamNotify } = require('./stream');
 const { versionInfo } = require('../http/version');
@@ -66,8 +67,10 @@ function flush() {
         if (rows.length) {
           const str = JSON.stringify({ r: rows });
           writeAtomic(f, str);
-          // Signatures à part : seuls les téléphones qui relaient les points sans réseau les chargent
-          const sg = {}; for (const x of raw) if (x.sg) sg[x.id] = x.sg;
+          // Signatures à part : seuls les téléphones qui relaient les points sans réseau les chargent.
+          // La forme signée est écrite avec la signature : un téléphone qui la reconstruirait depuis les nombres du
+          // fichier public risquerait un arrondi différent et rejetterait un point valable.
+          const sg = {}; for (const x of raw) if (x.sg) sg[x.id] = canon(x) + '|' + x.sg;
           writeIfChanged(fs2, JSON.stringify({ s: sg }));
           q('INSERT OR REPLACE INTO cells(cell,region,h) VALUES(?,?,?)').run(c, regionOfCell(c), h8(str));
         } else { for (const x of [f, fs2]) { try { fs.unlinkSync(x); } catch { /* déjà parti */ } } q('DELETE FROM cells WHERE cell=?').run(c); }

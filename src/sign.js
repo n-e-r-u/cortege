@@ -32,13 +32,17 @@ const ent = v => (Number.isFinite(Number(v)) ? Math.trunc(Number(v)) : 0);
 const canon = r => [r.id, r.cat, num(r.lat), num(r.lng), ent(r.t), ent(r.exp)].join('|');
 
 const signReport = r => crypto.sign(null, Buffer.from(canon(r)), PRIV).toString('base64url');
-// Vérification, utilisée par les tests et par tout ce qui recevra un signalement sans passer par le serveur
-function verifyReport(r, sig, pub = SIGN_PUB) {
-  if (!sig || !pub) return false;
+
+// Vérification à partir de la seule forme canonique : c'est ce que fait un téléphone qui reçoit un point par
+// Bluetooth. Il ne reconstruit rien, il vérifie le texte tel quel, puis lit les champs dedans.
+function verifyCanon(texte, sig, pub = SIGN_PUB) {
+  if (!texte || !sig || !pub) return false;
   try {
     const key = crypto.createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: String(pub) }, format: 'jwk' });
-    return crypto.verify(null, Buffer.from(canon(r)), key, Buffer.from(String(sig), 'base64url'));
+    return crypto.verify(null, Buffer.from(String(texte)), key, Buffer.from(String(sig), 'base64url'));
   } catch { return false; }
 }
+// Vérification d'un signalement complet, utilisée par les tests et côté serveur
+const verifyReport = (r, sig, pub = SIGN_PUB) => verifyCanon(canon(r), sig, pub);
 
-module.exports = { canon, signReport, verifyReport, SIGN_PUB };
+module.exports = { canon, signReport, verifyReport, verifyCanon, SIGN_PUB };

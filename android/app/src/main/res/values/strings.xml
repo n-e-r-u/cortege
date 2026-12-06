@@ -61,4 +61,15 @@
   <string name="sosLegal">Préviens la legal team : %1$s.</string>
   <string name="sosLegalInconnue">Préviens la legal team de la manif.</string>
   <string name="sosSignature">Message envoyé avec Cortège.</string>
+  <!-- Relais de proximité entre téléphones -->
+  <string name="relaisTitre">Relais Bluetooth</string>
+  <string name="relaisTexte">Ton téléphone échangera les signalements avec les téléphones de Cortège autour de toi, sans passer par le réseau. Utile quand le réseau est saturé ou coupé.\n\nÀ savoir : pendant ce temps, ton téléphone est détectable en Bluetooth à quelques dizaines de mètres. Rien de ce qui est diffusé ne dit qui tu es, mais quelqu\'un avec un scanner peut voir qu\'un téléphone fait tourner Cortège.\n\nÇa ne marche que pendant la veille, et tu peux couper d\'un geste depuis la notification.</string>
+  <string name="relaisAllumer">Allumer le relais</string>
+  <string name="relaisAllume">Relais allumé pendant la veille</string>
+  <string name="relaisEteint">Relais éteint</string>
+  <string name="relaisCouper">Couper le Bluetooth</string>
+  <string name="relaisRefuse">Sans l\'autorisation Bluetooth, le relais ne peut pas fonctionner.</string>
+  <string name="relaisTropVieux">Le relais demande Android 13 ou plus récent : en dessous, le téléphone ne sait pas vérifier la signature des signalements, et un relais qui ne vérifie rien laisserait passer de faux signalements.</string>
+  <string name="relaisVenuDe">reçu d\'un téléphone à proximité</string>
+  <string name="veilleTexteRelais">Alertes et relais Bluetooth actifs</string>
 </resources>

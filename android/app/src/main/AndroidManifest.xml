@@ -20,6 +20,7 @@
      application, the package attribute will need to reflect the correct path in order to use
      the abbreviated format. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     package="tv.neru.cortege">
 
     
@@ -32,6 +33,13 @@
         <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
         <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
         <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+        <!-- Relais de proximité : diffusion et écoute Bluetooth entre téléphones, éteint tant que la personne ne
+             l'allume pas. neverForLocation : l'appli ne se sert pas du Bluetooth pour situer qui que ce soit. -->
+        <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"/>
+        <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" tools:targetApi="s"/>
+        <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+        <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
+        <uses-feature android:name="android.hardware.bluetooth_le" android:required="false"/>
     
 
     
@@ -196,6 +204,20 @@
         </activity>
 
         <activity
+            android:name=".ReglageRelais"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.Alert">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="cortege" android:host="relais"/>
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".SosEnvoi"
             android:exported="false"
             android:excludeFromRecents="true"
@@ -204,7 +226,7 @@
         <service
             android:name=".Veille"
             android:exported="false"
-            android:foregroundServiceType="location|dataSync"/>
+            android:foregroundServiceType="location|dataSync|connectedDevice"/>
 
         <service
             android:name=".TuileVeille"

@@ -51,6 +51,8 @@ public class Veille extends Service {
     public static final String ARRETER = "tv.neru.cortege.ARRETER";
     /** Le contact SOS vient d'être enregistré : la notification doit gagner son bouton sans attendre le prochain départ. */
     public static final String RAFRAICHIR = "tv.neru.cortege.RAFRAICHIR";
+    /** Couper la diffusion Bluetooth tout de suite, depuis la notification, sans arrêter la veille. */
+    public static final String COUPER_BT = "tv.neru.cortege.COUPER_BT";
     private static final String CANAL_VEILLE = "veille";
     private static final int NOTIF_VEILLE = 1;
     private static final long DUREE_MAX = 4 * 60 * 60 * 1000L;
@@ -85,6 +87,8 @@ public class Veille extends Service {
     private long finPrevue;
     private LocationManager lm;
     private Thread boucle;
+    private volatile String clePublique = "";
+    private Relais relais;
 
     private final LocationListener suivi = new LocationListener() {
         @Override public void onLocationChanged(Location l) { ici = l; derniere = l; }
@@ -97,8 +101,20 @@ public class Veille extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ARRETER.equals(intent.getAction())) { stop(); return START_NOT_STICKY; }
-        if (intent != null && RAFRAICHIR.equals(intent.getAction())) {
+        if (intent != null && COUPER_BT.equals(intent.getAction())) {
+            Relais.vouloir(this, false);
+            if (relais != null) relais.arreter();
             if (tourne.get()) { demarrerEnAvantPlan(); return START_STICKY; }
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (intent != null && RAFRAICHIR.equals(intent.getAction())) {
+            if (tourne.get()) {
+                if (Relais.voulu(this)) { if (relais == null || !relais.actif()) demarrerRelais(); }
+                else if (relais != null) { relais.arreter(); relais = null; }
+                demarrerEnAvantPlan();
+                return START_STICKY;
+            }
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -117,6 +133,7 @@ public class Veille extends Service {
 
     private void stop() {
         if (!tourne.getAndSet(false)) return;
+        if (relais != null) { relais.arreter(); relais = null; }
         getSharedPreferences("veille", MODE_PRIVATE).edit().remove("fin").apply();
         try { if (lm != null) lm.removeUpdates(suivi); } catch (SecurityException ignored) { }
         if (boucle != null) boucle.interrupt();
@@ -186,15 +203,27 @@ public class Veille extends Service {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             nb.addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, getString(R.string.sosBouton), pSos).build());
         }
+        // Relais allumé : de quoi couper la diffusion en un geste, sans avoir à ouvrir l'appli ni arrêter la veille
+        if (relais != null && relais.actif()) {
+            Intent bt = new Intent(this, Veille.class).setAction(COUPER_BT);
+            PendingIntent pBt = PendingIntent.getService(this, 6, bt, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            nb.addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, getString(R.string.relaisCouper), pBt).build());
+            nb.setContentText(getString(R.string.veilleTexteRelais));
+        }
         nb.addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, getString(R.string.veilleArret), pStop).build());
         Notification n = nb.build();
         // Android 14 refuse un service déclaré « location » si la permission n'est pas accordée, et le fait planter.
         // Sans position, la veille tourne quand même en type « synchronisation » : elle ne saura pas mesurer les distances,
         // mais elle reste en vie et le dira plutôt que de mourir au démarrage.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-            startForeground(NOTIF_VEILLE, n, positionAutorisee()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            int type = positionAutorisee()
                 ? android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-                : android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+                : android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
+            // Le relais parle à d'autres téléphones : Android veut que le service le déclare tant qu'il tourne
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && relais != null && relais.actif())
+                type |= android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
+            startForeground(NOTIF_VEILLE, n, type);
+        }
         else startForeground(NOTIF_VEILLE, n);
     }
 
@@ -240,10 +269,12 @@ public class Veille extends Service {
 
     private void tourner() {
         reglages();
+        demarrerRelais();
         while (tourne.get() && System.currentTimeMillis() < finPrevue) {
             try {
                 Location l = ici;
                 if (l != null) { regarder(l); memoriser(l); }
+                if (relais != null) relais.oublierExpires(System.currentTimeMillis());
             } catch (Exception e) {
                 // Réseau coupé, fichier absent, JSON tronqué : on retentera au tour suivant, sans bruit.
             }
@@ -257,15 +288,36 @@ public class Veille extends Service {
         try {
             JSONObject c = new JSONObject(lire(BASE + "/api/config"));
             rayonM = c.optInt("alertRadius", 300);
+            String k = c.optString("signKey", "");
+            if (!k.isEmpty()) { clePublique = k; getSharedPreferences("veille", MODE_PRIVATE).edit().putString("cle", k).apply(); }
             JSONArray cats = c.optJSONArray("categories");
             if (cats != null) for (int i = 0; i < cats.length(); i++) {
                 JSONObject x = cats.getJSONObject(i);
                 if (x.has("id") && x.has("label")) labels.put(x.getString("id"), x.getString("label"));
             }
         } catch (Exception ignored) { }
+        // Hors réseau, la clé du dernier passage sert : sans elle le relais ne peut rien vérifier, donc rien accepter
+        if (clePublique.isEmpty()) clePublique = getSharedPreferences("veille", MODE_PRIVATE).getString("cle", "");
     }
 
-    private void regarder(Location l) throws Exception {
+    /**
+     * Relais de proximité : seulement si la personne l'a demandé, et seulement pendant la veille. Il vit et meurt
+     * avec elle, donc il ne peut pas rester à diffuser derrière le dos de quelqu'un qui a fermé l'appli.
+     */
+    private void demarrerRelais() {
+        if (clePublique.isEmpty()) clePublique = getSharedPreferences("veille", MODE_PRIVATE).getString("cle", "");
+        if (!Relais.voulu(this) || !Relais.possible(this) || clePublique.isEmpty()) return;
+        relais = new Relais(this, (id, cat, lat, lng) -> {
+            Location l = ici;
+            if (l == null || vus.contains(id) || !MOTIFS.containsKey(cat)) return;
+            float[] d = new float[1];
+            Location.distanceBetween(l.getLatitude(), l.getLongitude(), lat, lng, d);
+            vus.add(id);
+            if (d[0] <= rayonM) alerter(id, cat, getString(R.string.relaisVenuDe), Math.round(d[0]));
+        });
+        relais.demarrer(clePublique);
+        if (relais.actif()) demarrerEnAvantPlan();
+    }
         int ci = (int) Math.floor(l.getLatitude() / CASE), cj = (int) Math.floor(l.getLongitude() / CASE);
         List<String> cases = new ArrayList<>();
         for (int di = -1; di <= 1; di++) for (int dj = -1; dj <= 1; dj++) cases.add((ci + di) + "_" + (cj + dj));
@@ -275,6 +327,11 @@ public class Veille extends Service {
             if (corps == null || corps.isEmpty()) continue;
             JSONArray pts = new JSONObject(corps).optJSONArray("r");
             if (pts == null) continue;
+            // Relais allumé : on prend aussi les formes signées, c'est ce qu'on passera aux téléphones croisés
+            if (relais != null && relais.actif()) try {
+                JSONObject sg = new JSONObject(lire(BASE + "/live/s/" + c + ".json")).optJSONObject("s");
+                if (sg != null) for (java.util.Iterator<String> it = sg.keys(); it.hasNext(); ) { String k = it.next(); relais.apprendre(k, sg.optString(k, "")); }
+            } catch (Exception e) { /* pas de fichier de signatures pour cette case */ }
             for (int i = 0; i < pts.length(); i++) {
                 JSONObject p = pts.getJSONObject(i);
                 String id = p.optString("id", ""), cat = p.optString("cat", "");
