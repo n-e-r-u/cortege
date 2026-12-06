@@ -318,6 +318,8 @@ public class Veille extends Service {
         relais.demarrer(clePublique);
         if (relais.actif()) demarrerEnAvantPlan();
     }
+
+    private void regarder(Location l) throws Exception {
         int ci = (int) Math.floor(l.getLatitude() / CASE), cj = (int) Math.floor(l.getLongitude() / CASE);
         List<String> cases = new ArrayList<>();
         for (int di = -1; di <= 1; di++) for (int dj = -1; dj <= 1; dj++) cases.add((ci + di) + "_" + (cj + dj));
