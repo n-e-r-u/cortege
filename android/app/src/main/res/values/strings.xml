@@ -48,4 +48,17 @@
   <string name="veilleDistance">À %1$d m</string>
   <string name="tuileActive">Veille en manif</string>
   <string name="tuileInactive">Je suis en manif</string>
+  <!-- Contact à prévenir en cas d'interpellation -->
+  <string name="sosTitre">Contact SOS</string>
+  <string name="sosDemande">Enregistrer %1$s comme personne à prévenir en cas d\'interpellation ?</string>
+  <string name="sosEnregistrer">Enregistrer</string>
+  <string name="sosAnnuler">Annuler</string>
+  <string name="sosBouton">SOS</string>
+  <string name="sosAucun">Aucun contact enregistré. Ouvre Cortège, Droits puis Interpellation.</string>
+  <string name="sosPasDeSms">Aucune application de SMS sur ce téléphone.</string>
+  <string name="sosMoi">Je viens d\'être interpellé·e (%1$s)</string>
+  <string name="sosIci">ici : %1$s</string>
+  <string name="sosLegal">Préviens la legal team : %1$s.</string>
+  <string name="sosLegalInconnue">Préviens la legal team de la manif.</string>
+  <string name="sosSignature">Message envoyé avec Cortège.</string>
 </resources>

@@ -181,6 +181,26 @@
                 android:resource="@xml/filepaths" />
         </provider>
 
+        <activity
+            android:name=".ContactSos"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.Alert">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="cortege" android:host="contact"/>
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".SosEnvoi"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+
         <service
             android:name=".Veille"
             android:exported="false"

@@ -49,6 +49,8 @@ import org.json.JSONObject;
 public class Veille extends Service {
     public static final String DEMARRER = "tv.neru.cortege.DEMARRER";
     public static final String ARRETER = "tv.neru.cortege.ARRETER";
+    /** Le contact SOS vient d'être enregistré : la notification doit gagner son bouton sans attendre le prochain départ. */
+    public static final String RAFRAICHIR = "tv.neru.cortege.RAFRAICHIR";
     private static final String CANAL_VEILLE = "veille";
     private static final int NOTIF_VEILLE = 1;
     private static final long DUREE_MAX = 4 * 60 * 60 * 1000L;
@@ -77,13 +79,15 @@ public class Veille extends Service {
     private final Set<String> vus = new HashSet<>();
     private final Map<String, String> labels = new HashMap<>();
     private volatile Location ici;
+    /** Dernière position connue, pour le message du bouton SOS. Elle reste dans le téléphone. */
+    private static volatile Location derniere;
     private volatile int rayonM = 300;
     private long finPrevue;
     private LocationManager lm;
     private Thread boucle;
 
     private final LocationListener suivi = new LocationListener() {
-        @Override public void onLocationChanged(Location l) { ici = l; }
+        @Override public void onLocationChanged(Location l) { ici = l; derniere = l; }
         @Override public void onStatusChanged(String p, int s, Bundle e) { }
         @Override public void onProviderEnabled(String p) { }
         @Override public void onProviderDisabled(String p) { }
@@ -93,6 +97,11 @@ public class Veille extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ARRETER.equals(intent.getAction())) { stop(); return START_NOT_STICKY; }
+        if (intent != null && RAFRAICHIR.equals(intent.getAction())) {
+            if (tourne.get()) { demarrerEnAvantPlan(); return START_STICKY; }
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         if (tourne.getAndSet(true)) return START_STICKY;
         finPrevue = System.currentTimeMillis() + DUREE_MAX;
         canaux();
@@ -115,6 +124,11 @@ public class Veille extends Service {
         stopSelf();
         TuileVeille.rafraichir(this);
     }
+
+    /** Réglages du SOS : contact d'un côté (ContactSos), position et legal team mémorisées de l'autre. */
+    static final String PREFS_SOS = "sos";
+    /** Au-delà, la position mémorisée n'est plus donnée dans le message. */
+    static final long FRAICHEUR_MS = 20 * 60_000L;
 
     /** Vrai tant que la veille tourne : la tuile des réglages rapides s'en sert pour son état. */
     public static boolean active(Context c) {
@@ -160,14 +174,20 @@ public class Veille extends Service {
         PendingIntent pStop = PendingIntent.getService(this, 2, stop, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Intent ouvrir = new Intent(Intent.ACTION_VIEW, Uri.parse(BASE + "/"));
         PendingIntent pOuvrir = PendingIntent.getActivity(this, 3, ouvrir, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification n = new Notification.Builder(this, CANAL_VEILLE)
+        Notification.Builder nb = new Notification.Builder(this, CANAL_VEILLE)
             .setSmallIcon(R.drawable.ic_notification_icon)
             .setContentTitle(getString(R.string.veilleTitre))
             .setContentText(getString(R.string.veilleTexte))
             .setContentIntent(pOuvrir)
-            .setOngoing(true)
-            .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, getString(R.string.veilleArret), pStop).build())
-            .build();
+            .setOngoing(true);
+        // Bouton SOS à portée écran verrouillé, seulement si un proche a été enregistré
+        if (!ContactSos.numero(this).isEmpty()) {
+            PendingIntent pSos = PendingIntent.getActivity(this, 5, new Intent(this, SosEnvoi.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            nb.addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, getString(R.string.sosBouton), pSos).build());
+        }
+        nb.addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, getString(R.string.veilleArret), pStop).build());
+        Notification n = nb.build();
         // Android 14 refuse un service déclaré « location » si la permission n'est pas accordée, et le fait planter.
         // Sans position, la veille tourne quand même en type « synchronisation » : elle ne saura pas mesurer les distances,
         // mais elle reste en vie et le dira plutôt que de mourir au démarrage.
@@ -211,7 +231,7 @@ public class Veille extends Service {
                 if (lm.isProviderEnabled(p)) {
                     lm.requestLocationUpdates(p, 60_000L, 100f, suivi, Looper.getMainLooper());
                     Location d = lm.getLastKnownLocation(p);
-                    if (d != null && (ici == null || d.getTime() > ici.getTime())) ici = d;
+                    if (d != null && (ici == null || d.getTime() > ici.getTime())) { ici = d; derniere = d; }
                 }
         } catch (SecurityException ignored) { }
     }
@@ -223,7 +243,7 @@ public class Veille extends Service {
         while (tourne.get() && System.currentTimeMillis() < finPrevue) {
             try {
                 Location l = ici;
-                if (l != null) regarder(l);
+                if (l != null) { regarder(l); memoriser(l); }
             } catch (Exception e) {
                 // Réseau coupé, fichier absent, JSON tronqué : on retentera au tour suivant, sans bruit.
             }
@@ -266,6 +286,62 @@ public class Veille extends Service {
             }
         }
         if (vus.size() > 4000) vus.clear();
+    }
+
+    /**
+     * Garde dans le téléphone de quoi écrire un message SOS sans réseau : la dernière position, et le numéro de legal team
+     * le plus proche. Le bouton SOS sert au pire moment, quand les mains tremblent et que le réseau est saturé : il ne doit
+     * ni attendre une requête, ni échouer parce que la 4G est tombée. Ces deux lectures sont faites ici, dans le tour de
+     * veille, qui tourne déjà hors de l'écran.
+     */
+    private void memoriser(Location l) {
+        SharedPreferences p = getSharedPreferences(PREFS_SOS, MODE_PRIVATE);
+        SharedPreferences.Editor e = p.edit()
+            .putFloat("lat", (float) l.getLatitude())
+            .putFloat("lng", (float) l.getLongitude())
+            .putLong("t", System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        if (now - p.getLong("legalT", 0) > 30 * 60_000L) {
+            e.putString("legal", legalProche(l)).putLong("legalT", now);
+        }
+        e.apply();
+    }
+
+    /** Numéro de legal team le plus proche, dans le fichier public que la carte charge déjà. Vide si rien à moins de 80 km. */
+    private String legalProche(Location l) {
+        try {
+            JSONArray a = new JSONObject(lire(BASE + "/live/legal.json")).optJSONArray("l");
+            if (a == null) return "";
+            String meilleur = "";
+            float best = 80_000f;
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject x = a.getJSONObject(i);
+                String tel = x.optString("phone", "");
+                if (tel.isEmpty()) continue;
+                float[] d = new float[1];
+                Location.distanceBetween(l.getLatitude(), l.getLongitude(), x.optDouble("lat"), x.optDouble("lng"), d);
+                if (d[0] < best) { best = d[0]; meilleur = tel + " (" + x.optString("name", x.optString("city", "")) + ")"; }
+            }
+            return meilleur;
+        } catch (Exception e) { return ""; }
+    }
+
+    /** Legal team mémorisée au dernier tour de veille. Vide si la veille n'a jamais tourné ou n'a rien trouvé près d'ici. */
+    static String legalMemorise(Context c) {
+        return c.getSharedPreferences(PREFS_SOS, Context.MODE_PRIVATE).getString("legal", "");
+    }
+
+    /**
+     * Dernière position connue, si elle est encore d'actualité. Une position vieille d'une heure enverrait les secours
+     * à l'endroit d'avant : mieux vaut un message sans lieu qu'un message qui trompe.
+     */
+    static double[] positionRecente(Context c) {
+        SharedPreferences p = c.getSharedPreferences(PREFS_SOS, Context.MODE_PRIVATE);
+        Location d = derniere;
+        if (d != null && System.currentTimeMillis() - d.getTime() < FRAICHEUR_MS) return new double[]{ d.getLatitude(), d.getLongitude() };
+        long t = p.getLong("t", 0);
+        if (t == 0 || System.currentTimeMillis() - t > FRAICHEUR_MS) return null;
+        return new double[]{ p.getFloat("lat", 0), p.getFloat("lng", 0) };
     }
 
     private static String lire(String adresse) throws Exception {
