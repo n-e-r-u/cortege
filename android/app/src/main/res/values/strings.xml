@@ -39,4 +39,13 @@
     }]
     
   </string>  
+  <!-- Veille de manifestation (service en avant-plan) -->
+  <string name="veilleCanal">Veille en cours</string>
+  <string name="veilleCanalDesc">Indique que la veille tourne. Sans son ni vibration.</string>
+  <string name="veilleTitre">Veille en manif</string>
+  <string name="veilleTexte">Les dangers signalés autour de toi font vibrer le téléphone, écran verrouillé.</string>
+  <string name="veilleArret">Arrêter</string>
+  <string name="veilleDistance">À %1$d m</string>
+  <string name="tuileActive">Veille en manif</string>
+  <string name="tuileInactive">Je suis en manif</string>
 </resources>

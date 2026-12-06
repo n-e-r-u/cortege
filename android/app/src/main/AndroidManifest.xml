@@ -24,6 +24,14 @@
 
     
         <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+        <!-- Veille de manifestation. La position sert uniquement sur le téléphone, à savoir quels fichiers publics
+             télécharger et à mesurer la distance d'un danger : elle n'est jamais envoyée au serveur. -->
+        <uses-permission android:name="android.permission.VIBRATE"/>
+        <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+        <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
+        <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+        <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+        <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     
 
     
@@ -172,6 +180,22 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/filepaths" />
         </provider>
+
+        <service
+            android:name=".Veille"
+            android:exported="false"
+            android:foregroundServiceType="location|dataSync"/>
+
+        <service
+            android:name=".TuileVeille"
+            android:exported="true"
+            android:icon="@drawable/ic_notification_icon"
+            android:label="@string/tuileInactive"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE"/>
+            </intent-filter>
+        </service>
 
         <service
             android:name=".DelegationService"
