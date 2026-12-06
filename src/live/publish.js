@@ -60,13 +60,17 @@ function flush() {
     withLock(() => {
       const regions = changed;
       for (const c of cells) {
-        const rows = q('SELECT * FROM reports WHERE cell=? AND exp>? ORDER BY t').all(c, now).map(publicView);
-        const f = path.join(LIVE_DIR, 'c', c + '.json');
+        const raw = q('SELECT * FROM reports WHERE cell=? AND exp>? ORDER BY t').all(c, now);
+        const rows = raw.map(publicView);
+        const f = path.join(LIVE_DIR, 'c', c + '.json'), fs2 = path.join(LIVE_DIR, 's', c + '.json');
         if (rows.length) {
           const str = JSON.stringify({ r: rows });
           writeAtomic(f, str);
+          // Signatures à part : seuls les téléphones qui relaient les points sans réseau les chargent
+          const sg = {}; for (const x of raw) if (x.sg) sg[x.id] = x.sg;
+          writeIfChanged(fs2, JSON.stringify({ s: sg }));
           q('INSERT OR REPLACE INTO cells(cell,region,h) VALUES(?,?,?)').run(c, regionOfCell(c), h8(str));
-        } else { try { fs.unlinkSync(f); } catch {} q('DELETE FROM cells WHERE cell=?').run(c); }
+        } else { for (const x of [f, fs2]) { try { fs.unlinkSync(x); } catch { /* déjà parti */ } } q('DELETE FROM cells WHERE cell=?').run(c); }
         regions.add(regionOfCell(c));
       }
       for (const rg of regions) writeRegion(rg);

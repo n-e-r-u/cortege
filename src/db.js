@@ -72,6 +72,8 @@ try { db.exec('ALTER TABLE reports ADD COLUMN author TEXT'); } catch {}
 try { db.exec('ALTER TABLE reports ADD COLUMN bk INTEGER DEFAULT 0'); } catch {}
 // Point de départ du partage de position en direct (jamais publié) : le partage s'arrête si l'orga s'en éloigne de plus de 2 km
 try { db.exec('ALTER TABLE reports ADD COLUMN bkla REAL'); } catch {}
+// Signature du point (src/sign.js) : permet de le vérifier sans le serveur
+try { db.exec('ALTER TABLE reports ADD COLUMN sg TEXT'); } catch {}
 try { db.exec('ALTER TABLE reports ADD COLUMN bklo REAL'); } catch {}
 // Direction d'un véhicule (degrés, par pas de 45) et son heure : affichée 5 minutes, ensuite elle n'est plus sûre
 try { db.exec('ALTER TABLE reports ADD COLUMN dir INTEGER'); } catch {}

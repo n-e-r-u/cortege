@@ -22,6 +22,7 @@ let activityCache = null;
 const { annActive, annView } = require('../announcements/store');
 const { clientHash, ONION_HOST, deviceHash, PRIVATE_IP, clientIp, viaOnion } = require('../privacy');
 const { geoCache, nominatim, placeName } = require('../geo/search');
+const { SIGN_PUB } = require('../sign');
 const { nearKm, VAPID, PUSH_HOSTS, pushCount, PUSH_MAX, PUSH_NET_MAX, PUSH_LANGS, pushOne, tr, pushStat } = require('../push');
 const { publicView } = require('../reports/model');
 const { quota, bump } = require('../limits');
@@ -59,7 +60,7 @@ async function publicApiRoutes(req, res, url, pathname) {
     { const S = settings(), banner = bannerNow(), I = instance();
     return send(res, 200, { event: banner || I.event, banner: !!banner, center: S.view ? [S.view.lat, S.view.lng] : CENTER, zoom: S.view ? S.view.zoom : ZOOM,
       alertRadius: S.alertRadius || 300, nearKm: nearKm(), androidTest: S.androidTest || null, playStore: S.playStore || null, poiKinds: POI_KINDS, orderKinds: ORDER_KINDS, refuge: { glyphs: REFUGE_GLYPHS, colors: REFUGE_COLORS, services: REFUGE_SERVICES }, deps: DEPS.map(d => [d.c, d.n]), cfgh: cfgHash(),
-      brand: I.brand, credit: showCredit(), violenceUrl: I.violenceUrl, contact: I.contact, hostInfo: I.hostInfo, sourceUrl: I.sourceUrl, categories: activeCategories(), profiles: clientProfiles(), merge: MERGE, offlineTiles: TILE_PREFETCH || !!pmInfo(), groups: GROUPS, eventTypes: EVENT_TYPES, pushKey: VAPID.pub, vibes: VIBES, alertCats: [...ALERT_CATS], dirCats: [...DIR_CATS], countCats: [...COUNT_CATS], stream: STREAM_ON, vector: pmInfo(), version: APP_VERSION, onion: /^[a-z2-7]{56}\.onion$/.test(ONION_HOST) ? ONION_HOST : null, accessLogs: process.env.ACCESS_LOGS === 'none' ? 'none' : '' }, { 'Cache-Control': 'no-cache' }); }
+      brand: I.brand, credit: showCredit(), violenceUrl: I.violenceUrl, contact: I.contact, hostInfo: I.hostInfo, sourceUrl: I.sourceUrl, categories: activeCategories(), profiles: clientProfiles(), merge: MERGE, offlineTiles: TILE_PREFETCH || !!pmInfo(), groups: GROUPS, eventTypes: EVENT_TYPES, pushKey: VAPID.pub, signKey: SIGN_PUB, vibes: VIBES, alertCats: [...ALERT_CATS], dirCats: [...DIR_CATS], countCats: [...COUNT_CATS], stream: STREAM_ON, vector: pmInfo(), version: APP_VERSION, onion: /^[a-z2-7]{56}\.onion$/.test(ONION_HOST) ? ONION_HOST : null, accessLogs: process.env.ACCESS_LOGS === 'none' ? 'none' : '' }, { 'Cache-Control': 'no-cache' }); }
   
   // ---- Notifications : abonnement / désabonnement (zone arrondie à ≈ 10 km) ----
   if (req.method === 'POST' && (pathname === '/api/push/subscribe' || pathname === '/api/push/unsubscribe')) {
