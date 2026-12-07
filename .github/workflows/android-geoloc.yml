@@ -1,0 +1,46 @@
+# Diagnostic de la géolocalisation dans l'appli Android.
+# La page tourne dans Chrome : savoir qui, de Chrome ou de la coquille, demande la position au système dit où ça coince.
+# L'appli est signée ici avec la vraie clé d'envoi, sinon le lien avec le site n'est pas vérifié et l'essai ne vaut rien.
+name: Appli Android (geoloc)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  geoloc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Construire et signer
+        working-directory: android
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+          if [ -z "$KS" ]; then echo "::error::Pas de clé d'envoi : sans elle le lien avec le site n'est pas vérifié."; exit 1; fi
+          printf '%s' "$KS" | tr -d ' \r\n\t' | base64 -d > "$RUNNER_TEMP/upload.keystore"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          KP_VAR=KS_PASS; [ -n "$KEY_PASS" ] && KP_VAR=KEY_PASS
+          "$BT/zipalign" -p -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/upload.keystore" --ks-pass env:KS_PASS --key-pass "env:$KP_VAR" --ks-key-alias cortege --out /tmp/cortege.apk "$RUNNER_TEMP/aligned.apk"
+          rm -f "$RUNNER_TEMP/upload.keystore"
+      - name: Activer KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@c9c93e6ba9c4194322e114c40970d5983d9a07cc # v2.38.0
+        with:
+          api-level: 34
+          target: playstore
+          arch: x86_64
+          disable-animations: true
+          script: |
+            adb install -r /tmp/cortege.apk; adb shell pm grant com.android.chrome android.permission.ACCESS_FINE_LOCATION || true; adb shell pm revoke tv.neru.cortege android.permission.ACCESS_FINE_LOCATION || true; adb shell settings put secure location_mode 3; adb emu geo fix 3.8767 43.6109; adb logcat -c; echo '=== PHASE 1 : Cortege sans autorisation de position'; adb shell am start -W -n tv.neru.cortege/.LauncherActivity; sleep 35; adb emu geo fix 3.8767 43.6109; sleep 10; echo '--- qui demande la position au systeme'; adb shell dumpsys location | grep -iE 'chrome|cortege' | head -20; echo '--- verification du lien avec le site'; adb logcat -d | grep -iE 'OriginVerifier|digital asset|CustomTab|TrustedWebActivity' | tail -10; echo '--- traces de geolocalisation'; adb logcat -d | grep -iE 'geoloc|Geolocation|LocationProvider|permission.*location' | tail -20; adb shell am force-stop tv.neru.cortege; adb logcat -c; echo '=== PHASE 2 : Cortege avec autorisation de position'; adb shell pm grant tv.neru.cortege android.permission.ACCESS_FINE_LOCATION; adb shell pm grant tv.neru.cortege android.permission.ACCESS_COARSE_LOCATION; adb shell am start -W -n tv.neru.cortege/.LauncherActivity; sleep 35; adb emu geo fix 3.8767 43.6109; sleep 10; echo '--- qui demande la position au systeme'; adb shell dumpsys location | grep -iE 'chrome|cortege' | head -20; echo '--- traces de geolocalisation'; adb logcat -d | grep -iE 'geoloc|Geolocation|LocationProvider|permission.*location' | tail -20; adb exec-out screencap -p > /tmp/ecran-geoloc.png; echo '=== fin'
