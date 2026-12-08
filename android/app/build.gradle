@@ -58,7 +58,7 @@ android {
         minSdkVersion 24
         targetSdkVersion 36
         versionCode 4
-        versionName "1.1"
+        versionName "1.1-e5"
 
         // The name for the application
         resValue "string", "appName", twaManifest.name
@@ -209,5 +209,7 @@ dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     
         implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.7.4'
+    // Délégation de la position : l'implémentation de l'équipe Chrome, celle contre laquelle Chrome est testé.
+    implementation 'com.google.androidbrowserhelper:locationdelegation:1.1.2'
     
 }

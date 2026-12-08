@@ -44,6 +44,8 @@ public class PositionDeleguee implements ExtraCommandHandler, LocationListener {
     private volatile TrustedWebActivityCallbackRemote vers;
     private volatile boolean envoye;
     private volatile Context appli;
+    private final com.google.androidbrowserhelper.locationdelegation.LocationDelegationExtraCommandHandler officiel =
+        new com.google.androidbrowserhelper.locationdelegation.LocationDelegationExtraCommandHandler();
     private static final java.util.List<String> journal = new ArrayList<>();
 
     @NonNull @Override
@@ -53,6 +55,14 @@ public class PositionDeleguee implements ExtraCommandHandler, LocationListener {
         // une fois la position réparée : une appli ne doit pas commenter son fonctionnement interne à l'écran.
         appli = ctx.getApplicationContext();
         dire("position : " + commande);
+
+        // L'implémentation de l'équipe Chrome répond aux trois commandes ; la nôtre ne sert plus qu'à tracer ce
+        // qui arrive, le temps de comprendre pourquoi la position n'arrive pas sur le téléphone de Neru.
+        if (officiel != null) {
+            Bundle r = officiel.handleExtraCommand(ctx, commande, args, retour);
+            dire("position : " + commande + " → " + (r != null && r.getBoolean(EXTRA_COMMAND_SUCCESS) ? "pris en charge" : "non pris en charge"));
+            return r;
+        }
 
         Bundle res = new Bundle();
         res.putBoolean(EXTRA_COMMAND_SUCCESS, false);
