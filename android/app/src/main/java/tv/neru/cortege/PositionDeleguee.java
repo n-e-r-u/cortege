@@ -44,6 +44,7 @@ public class PositionDeleguee implements ExtraCommandHandler, LocationListener {
     private volatile TrustedWebActivityCallbackRemote vers;
     private volatile boolean envoye;
     private volatile Context appli;
+    private static final java.util.List<String> journal = new ArrayList<>();
 
     @NonNull @Override
     public Bundle handleExtraCommand(Context ctx, String commande, Bundle args,
@@ -158,9 +159,35 @@ public class PositionDeleguee implements ExtraCommandHandler, LocationListener {
         try { r.runExtraCallback(NOUVELLE, b); } catch (RemoteException e) { arreter(); }
     }
 
+    /**
+     * TEMPORAIRE : trace ce que Chrome demande, à l'écran et dans une notification. Le message à l'écran peut être
+     * avalé par le téléphone, parce que la page tourne dans Chrome et que notre appli est en arrière-plan ; la
+     * notification, elle, arrive toujours. À retirer dès que la position marche.
+     */
     private void dire(String message) {
         Context c = appli;
-        if (c != null) new Handler(Looper.getMainLooper()).post(() -> android.widget.Toast.makeText(c, message, android.widget.Toast.LENGTH_SHORT).show());
+        if (c == null) return;
+        synchronized (journal) {
+            journal.add(new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.FRANCE).format(new java.util.Date()) + "  " + message);
+            while (journal.size() > 8) journal.remove(0);
+        }
+        new Handler(Looper.getMainLooper()).post(() -> {
+            try { android.widget.Toast.makeText(c, message, android.widget.Toast.LENGTH_SHORT).show(); } catch (Exception ignored) { }
+            try {
+                android.app.NotificationManager nm = c.getSystemService(android.app.NotificationManager.class);
+                if (nm == null) return;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                    nm.createNotificationChannel(new android.app.NotificationChannel("diag", "Diagnostic position", android.app.NotificationManager.IMPORTANCE_LOW));
+                String texte;
+                synchronized (journal) { texte = String.join("\n", journal); }
+                nm.notify(991, new android.app.Notification.Builder(c, "diag")
+                    .setSmallIcon(R.drawable.ic_notification_icon)
+                    .setContentTitle("Position : ce que Chrome demande")
+                    .setStyle(new android.app.Notification.BigTextStyle().bigText(texte))
+                    .setOnlyAlertOnce(true)
+                    .build());
+            } catch (Exception ignored) { }
+        });
     }
 
     private void erreur(String message) {
