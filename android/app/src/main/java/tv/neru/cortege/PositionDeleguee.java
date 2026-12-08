@@ -48,13 +48,20 @@ public class PositionDeleguee implements ExtraCommandHandler, LocationListener {
     @NonNull @Override
     public Bundle handleExtraCommand(Context ctx, String commande, Bundle args,
                                      @Nullable TrustedWebActivityCallbackRemote retour) {
+        // TEMPORAIRE, le temps de comprendre ce que Chrome demande vraiment sur le téléphone de Neru. À retirer
+        // une fois la position réparée : une appli ne doit pas commenter son fonctionnement interne à l'écran.
+        appli = ctx.getApplicationContext();
+        dire("position : " + commande);
+
         Bundle res = new Bundle();
         res.putBoolean(EXTRA_COMMAND_SUCCESS, false);
         if (retour == null && !ARRETER.equals(commande)) return res;
         switch (commande) {
             case VERIFIER:
-                appli = ctx.getApplicationContext();
-                if (autorise(ctx)) repondrePermission(retour, true);
+                // La réponse part après le retour de cette méthode. La version de Google passe toujours par un
+                // écran, donc répond forcément plus tard : on ne prend pas le risque que Chrome ignore une réponse
+                // arrivée trop tôt.
+                if (autorise(ctx)) new Handler(Looper.getMainLooper()).post(() -> repondrePermission(retour, true));
                 else DemandePosition.demander(ctx, retour);
                 res.putBoolean(EXTRA_COMMAND_SUCCESS, true);
                 break;
@@ -105,6 +112,7 @@ public class PositionDeleguee implements ExtraCommandHandler, LocationListener {
             Location recente = derniereConnue(sources, 10 * 60_000L);
             if (recente != null) envoyer(recente);
 
+            dire("position : sources " + sources + (recente != null ? ", une position connue envoyée" : ", rien de connu"));
             for (String p : sources) lm.requestLocationUpdates(p, 1000L, 0f, this, Looper.getMainLooper());
 
             // Filet : sous un toit, le GPS peut ne jamais accrocher. Plutôt qu'un rond qui tourne sans fin, on
@@ -150,11 +158,15 @@ public class PositionDeleguee implements ExtraCommandHandler, LocationListener {
         try { r.runExtraCallback(NOUVELLE, b); } catch (RemoteException e) { arreter(); }
     }
 
+    private void dire(String message) {
+        Context c = appli;
+        if (c != null) new Handler(Looper.getMainLooper()).post(() -> android.widget.Toast.makeText(c, message, android.widget.Toast.LENGTH_SHORT).show());
+    }
+
     private void erreur(String message) {
         // Dit aussi à l'écran : sans ça, une position qui n'arrive jamais ressemble à une appli cassée, alors que
         // la raison est souvent dans le téléphone (localisation coupée, aucun signal).
-        Context c = appli;
-        if (c != null) new Handler(Looper.getMainLooper()).post(() -> android.widget.Toast.makeText(c, message, android.widget.Toast.LENGTH_LONG).show());
+        dire(message);
         TrustedWebActivityCallbackRemote r = vers;
         if (r == null) return;
         Bundle b = new Bundle();
