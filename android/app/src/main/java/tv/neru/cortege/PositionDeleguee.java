@@ -13,6 +13,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
 import android.os.Messenger;
+import java.util.ArrayList;
+import java.util.List;
 import android.os.RemoteException;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -39,7 +41,9 @@ public class PositionDeleguee implements ExtraCommandHandler, LocationListener {
     private static final String ERREUR = "onNewErrorAvailable";
 
     private LocationManager lm;
-    private TrustedWebActivityCallbackRemote vers;
+    private volatile TrustedWebActivityCallbackRemote vers;
+    private volatile boolean envoye;
+    private volatile Context appli;
 
     @NonNull @Override
     public Bundle handleExtraCommand(Context ctx, String commande, Bundle args,
@@ -49,6 +53,7 @@ public class PositionDeleguee implements ExtraCommandHandler, LocationListener {
         if (retour == null && !ARRETER.equals(commande)) return res;
         switch (commande) {
             case VERIFIER:
+                appli = ctx.getApplicationContext();
                 if (autorise(ctx)) repondrePermission(retour, true);
                 else DemandePosition.demander(ctx, retour);
                 res.putBoolean(EXTRA_COMMAND_SUCCESS, true);
@@ -78,25 +83,51 @@ public class PositionDeleguee implements ExtraCommandHandler, LocationListener {
 
     private synchronized void demarrer(Context ctx, TrustedWebActivityCallbackRemote retour, boolean precis) {
         vers = retour;
+        envoye = false;
+        appli = ctx.getApplicationContext();
         if (!autorise(ctx)) { erreur("Autorisation de position refusée."); return; }
         if (lm == null) lm = (LocationManager) ctx.getSystemService(Context.LOCATION_SERVICE);
         if (lm == null) { erreur("Pas de service de position sur cet appareil."); return; }
         try {
             lm.removeUpdates(this);
-            boolean un = false;
-            // Le GPS pour la précision, le réseau pour la première position : en ville, sous les arcades ou dans une
-            // foule, le GPS peut mettre une minute, et une carte qui ne se centre pas est inutile à ce moment-là.
-            for (String p : precis
-                    ? new String[]{ LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER }
-                    : new String[]{ LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER }) {
-                if (!lm.isProviderEnabled(p)) continue;
-                lm.requestLocationUpdates(p, 1000L, 0f, this, Looper.getMainLooper());
-                un = true;
-                Location d = lm.getLastKnownLocation(p);
-                if (d != null && System.currentTimeMillis() - d.getTime() < 120_000L) envoyer(d);
-            }
-            if (!un) erreur("La localisation est désactivée sur le téléphone.");
+            // On ne devine pas quelles sources existent : on prend celles que le téléphone déclare allumées. Le
+            // fournisseur fusionné d'Android en tête quand il est là, car en ville il répond quand le GPS cherche
+            // encore. Le passif est écarté : il n'écoute que les positions demandées par d'autres applis.
+            List<String> sources = new ArrayList<>();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                && lm.getAllProviders().contains(LocationManager.FUSED_PROVIDER)
+                && lm.isProviderEnabled(LocationManager.FUSED_PROVIDER)) sources.add(LocationManager.FUSED_PROVIDER);
+            for (String p : lm.getProviders(true))
+                if (!sources.contains(p) && !LocationManager.PASSIVE_PROVIDER.equals(p)) sources.add(p);
+            if (sources.isEmpty()) { erreur("La localisation est désactivée sur le téléphone."); return; }
+
+            // Une position déjà connue part tout de suite : la carte se centre pendant que le GPS cherche mieux.
+            Location recente = derniereConnue(sources, 10 * 60_000L);
+            if (recente != null) envoyer(recente);
+
+            for (String p : sources) lm.requestLocationUpdates(p, 1000L, 0f, this, Looper.getMainLooper());
+
+            // Filet : sous un toit, le GPS peut ne jamais accrocher. Plutôt qu'un rond qui tourne sans fin, on
+            // envoie la dernière position connue même ancienne, et sinon on dit pourquoi il n'y en a pas.
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                if (envoye || vers == null) return;
+                Location vieille = derniereConnue(sources, Long.MAX_VALUE);
+                if (vieille != null) envoyer(vieille);
+                else erreur("Position introuvable : le GPS ne capte pas et aucune position n'est connue du téléphone.");
+            }, 20_000L);
         } catch (SecurityException e) { erreur("Autorisation de position refusée."); }
+    }
+
+    private Location derniereConnue(List<String> sources, long age) {
+        Location best = null;
+        long now = System.currentTimeMillis();
+        for (String p : sources) {
+            try {
+                Location d = lm.getLastKnownLocation(p);
+                if (d != null && now - d.getTime() <= age && (best == null || d.getTime() > best.getTime())) best = d;
+            } catch (SecurityException ignored) { }
+        }
+        return best;
     }
 
     private synchronized void arreter() {
@@ -115,10 +146,15 @@ public class PositionDeleguee implements ExtraCommandHandler, LocationListener {
         if (l.hasAccuracy()) b.putDouble("accuracy", l.getAccuracy());
         if (l.hasBearing()) b.putDouble("bearing", l.getBearing());
         if (l.hasSpeed()) b.putDouble("speed", l.getSpeed());
+        envoye = true;
         try { r.runExtraCallback(NOUVELLE, b); } catch (RemoteException e) { arreter(); }
     }
 
     private void erreur(String message) {
+        // Dit aussi à l'écran : sans ça, une position qui n'arrive jamais ressemble à une appli cassée, alors que
+        // la raison est souvent dans le téléphone (localisation coupée, aucun signal).
+        Context c = appli;
+        if (c != null) new Handler(Looper.getMainLooper()).post(() -> android.widget.Toast.makeText(c, message, android.widget.Toast.LENGTH_LONG).show());
         TrustedWebActivityCallbackRemote r = vers;
         if (r == null) return;
         Bundle b = new Bundle();
