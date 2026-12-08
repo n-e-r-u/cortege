@@ -204,6 +204,12 @@
         </activity>
 
         <activity
+            android:name=".PositionDeleguee$DemandePosition"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+
+        <activity
             android:name=".ReglageRelais"
             android:exported="true"
             android:excludeFromRecents="true"
